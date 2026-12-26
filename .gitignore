@@ -1,0 +1,16 @@
+node_modules/
+dist/
+__pycache__/
+.pytest_cache/
+.venv/
+.env
+backend/uploads/
+web/test-results/
+web/playwright-report/
+web/android/**/build/
+web/android/.gradle/
+*.log
+web/dist-app/
+*.jks
+signing.properties
+download/Dharti.aab
