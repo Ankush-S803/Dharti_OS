@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Dharti</string>
+    <string name="title_activity_main">Dharti</string>
+    <string name="package_name">in.dharti.app</string>
+    <string name="custom_url_scheme">in.dharti.app</string>
+</resources>
