@@ -1,0 +1,13 @@
+**/node_modules
+**/dist
+**/dist-app
+**/__pycache__
+**/.pytest_cache
+**/.env
+.git
+backend/uploads
+backend/tests
+web/android
+web/test-results
+web/playwright-report
+docs

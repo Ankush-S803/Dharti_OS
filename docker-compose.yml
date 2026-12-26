@@ -1,0 +1,19 @@
+# Only the database, for a computer without PostgreSQL:   docker compose up -d
+# The whole product, with nothing else to install:        docker compose --profile site up --build      then open http://localhost:8000
+services:
+  db:
+    image: postgis/postgis:18-3.6
+    environment: { POSTGRES_USER: dharti, POSTGRES_DB: dharti, POSTGRES_HOST_AUTH_METHOD: trust }
+    ports: ["127.0.0.1:5544:5432"]        # this computer only, because there is no password
+    volumes: [dharti_pg:/var/lib/postgresql]
+    healthcheck: { test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "dharti"], interval: 3s, retries: 30 }
+  site:
+    profiles: [site]
+    build: .
+    environment: { DATABASE_URL: "postgresql://dharti@db:5432/dharti", COOKIE_SECURE: "false", SAMPLE_DATA: "${SAMPLE_DATA:-true}", SEED_PASSWORD: "${SEED_PASSWORD:-Dharti@2026}", OWNER_NAME: "${OWNER_NAME:-Owner}", OWNER_PHONE: "${OWNER_PHONE:-}", OWNER_PASSWORD: "${OWNER_PASSWORD:-}" }
+    ports: ["127.0.0.1:8000:8000"]
+    volumes: [dharti_files:/data]
+    depends_on: { db: { condition: service_healthy } }
+volumes:
+  dharti_pg:
+  dharti_files:
