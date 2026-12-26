@@ -1,0 +1,67 @@
+import { expect, test } from '@playwright/test'
+import { as, LOGIN, PASSWORD, toast } from './help'
+
+test('a new farmer signs up, adds a field, books, and sees the ticket in the public queue', async ({ page }) => {
+  const errors = await as(page)
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('The right machine')
+  await page.getByRole('link', { name: 'Create account' }).first().click()
+  await expect(page.getByLabel('Full name')).toBeVisible()
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByText('Enter a 10-digit mobile number')).toBeVisible()
+  await page.getByLabel('Full name').fill('Test Kisan')
+  await page.getByLabel('Mobile number').fill('6200000001')
+  await page.getByLabel('Village').selectOption({ label: 'Hatod (हातोद)' })
+  await page.getByLabel('Password', { exact: true }).fill('a-good-password')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByRole('heading', { name: 'Namaste, Test' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'First, add a field' }).click()
+  await page.getByLabel('Field name').fill('Ghar wala khet')
+  await page.getByRole('textbox', { name: 'Size' }).fill('8')
+  await page.getByRole('button', { name: 'Save field' }).click()
+  await page.getByRole('button', { name: 'Book a machine' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Book', exact: true }).click()          // nothing chosen yet: say what is missing
+  await expect(page.getByRole('alert').getByText('Choose a machine')).toBeVisible()
+  await expect(page.getByRole('alert').getByText('Choose the crop')).toBeVisible()
+  await page.getByText('Seed drill').click()
+  await page.getByLabel('Crop').selectOption('Wheat')
+  await expect(page.getByRole('dialog').getByText(/\d+ free|Full/)).toHaveCount(4)
+  await page.getByText('6 to 10').click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Book', exact: true }).click()
+  await toast(page, /Your ticket is \d+/)
+  await expect(page.getByText(/ahead of you/)).toBeVisible()
+  await expect(page.getByText('Morning, 6 to 10')).toBeVisible()
+
+  await page.goto('/queue')
+  await expect(page.getByText(/Test K/).first()).toBeVisible()
+  await expect(page.getByText('6200000001')).toHaveCount(0)          // phone numbers are never public
+  expect(errors).toEqual([])
+})
+
+test('dark mode is remembered, and the language switch works', async ({ page }) => {
+  await as(page)
+  await page.goto('/login')
+  await page.getByRole('button', { name: /dark/i }).click()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await page.reload()
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await page.goto('/queue')
+  await page.getByRole('button', { name: 'हिंदी' }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('आज की कतार')
+})
+
+test('a wrong password is refused, and pages are closed to the wrong people', async ({ page }) => {
+  await as(page)
+  await page.goto('/login')
+  await page.getByLabel('Mobile number or login ID').fill('6100000001')
+  await page.getByLabel('Password', { exact: true }).fill('not-the-password')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('alert')).toBeVisible()
+  await page.goto('/app/bills')
+  await expect(page).toHaveURL(/login/)
+  await page.request.post('/api/auth/login', { data: { login: LOGIN.farmer, password: PASSWORD } })
+  await page.goto('/app/bills')
+  await expect(page).toHaveURL(/\/my/)
+  expect((await page.request.get('/api/finance')).status()).toBe(403)
+})
