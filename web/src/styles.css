@@ -1,0 +1,157 @@
+@import 'tailwindcss';
+@import '@fontsource/mukta/latin-400.css';
+@import '@fontsource/mukta/latin-500.css';
+@import '@fontsource/mukta/latin-600.css';
+@import '@fontsource/mukta/latin-700.css';
+@import '@fontsource/mukta/devanagari-400.css';
+@import '@fontsource/mukta/devanagari-600.css';
+@import '@fontsource/baloo-2/latin-600.css';
+@import '@fontsource/baloo-2/latin-700.css';
+@import '@fontsource/baloo-2/devanagari-600.css';
+@import '@fontsource/baloo-2/devanagari-700.css';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Light theme. Every colour in the app comes from this list. */
+:root {
+  --page: #f1f4ee;
+  --card: #ffffff;
+  --sunk: #e9eee5;
+  --line: #dce3d7;
+  --ink: #18221b;
+  --mute: #58665c;
+  --brand: #1f5c3a;
+  --brand-ink: #ffffff;
+  --brand-soft: #e2efe5;
+  --haldi: #e0a100;
+  --haldi-soft: #fbf0cf;
+  --haldi-ink: #7a5600;
+  --brick: #b3361e;
+  --brick-soft: #fae6e1;
+  --sky: #2f63b5;
+  --sky-soft: #e4ecf9;
+  --c1: #2a7f4f;
+  --c2: #d18a00;
+  --c3: #3a6ec2;
+  --c4: #b8472f;
+  --lift: 0 1px 0 rgb(24 45 32 / 0.05);
+  --screen: 100dvh;
+  color-scheme: light;
+}
+/* Dark theme: its own colours, not an automatic flip */
+.dark {
+  --page: #0e1511;
+  --card: #161f19;
+  --sunk: #1e2a22;
+  --line: #29372e;
+  --ink: #e8efe9;
+  --mute: #9aaba0;
+  --brand: #4fa873;
+  --brand-ink: #08150d;
+  --brand-soft: #1b3426;
+  --haldi: #e7b02e;
+  --haldi-soft: #3a2f10;
+  --haldi-ink: #f1cb6b;
+  --brick: #f0846c;
+  --brick-soft: #41201a;
+  --sky: #8db4f2;
+  --sky-soft: #1c2c47;
+  --c1: #3fa36b;
+  --c2: #c98a12;
+  --c3: #5b8de0;
+  --c4: #d9654b;
+  --lift: 0 1px 0 rgb(255 255 255 / 0.03) inset;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-page: var(--page);
+  --color-card: var(--card);
+  --color-sunk: var(--sunk);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-mute: var(--mute);
+  --color-brand: var(--brand);
+  --color-brand-ink: var(--brand-ink);
+  --color-brand-soft: var(--brand-soft);
+  --color-haldi: var(--haldi);
+  --color-haldi-soft: var(--haldi-soft);
+  --color-haldi-ink: var(--haldi-ink);
+  --color-brick: var(--brick);
+  --color-brick-soft: var(--brick-soft);
+  --color-sky: var(--sky);
+  --color-sky-soft: var(--sky-soft);
+  --font-sans: 'Mukta', 'Nirmala UI', system-ui, sans-serif;
+  --font-head: 'Baloo 2', 'Mukta', 'Nirmala UI', system-ui, sans-serif;
+  --shadow-lift: var(--lift);
+  /* Tight corners: 8px on what you press, 10px on a panel, 14px on a window */
+  --radius-lg: 0.4375rem;
+  --radius-xl: 0.5rem;
+  --radius-2xl: 0.625rem;
+  --radius-3xl: 0.875rem;
+}
+
+@layer base {
+  .grid > * { min-width: 0; }                /* wide tables scroll inside their card, not the page */
+  * { border-color: var(--line); }
+  html { scroll-behavior: smooth; }
+  body { background: var(--page); color: var(--ink); font-family: var(--font-sans); font-size: 15px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3 { font-family: var(--font-head); font-weight: 700; line-height: 1.2; letter-spacing: -0.01em; }
+  button, select, summary, [role='button'] { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  ::selection { background: var(--haldi); color: #1b1400; }
+}
+
+/* The night field, with ploughed rows running to the horizon: menu, greeting band and page heads share it */
+@utility field-night {
+  background:
+    linear-gradient(90deg, #123b29 10%, rgb(18 59 41 / 0) 100%),
+    repeating-conic-gradient(from 90deg at 70% -170px, rgb(255 255 255 / 0.07) 0 1.4deg, transparent 1.4deg 7deg),
+    #123b29;
+  color: #f3f8f2;
+}
+/* The sky over the tractor picture */
+@utility night-sky { background: linear-gradient(180deg, #0f3123, #17492f); color: #f3f8f2; }
+@utility glass {
+  background: rgb(255 255 255 / 0.1);
+  border: 1px solid rgb(255 255 255 / 0.2);
+  backdrop-filter: blur(14px);
+}
+@utility num { font-variant-numeric: tabular-nums; }
+
+.maplibregl-popup-content { background: var(--card) !important; color: var(--ink); border-radius: 12px !important; padding: 12px 14px !important; font-family: var(--font-sans); box-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.4) !important; }
+.maplibregl-popup-tip { border-top-color: var(--card) !important; border-bottom-color: var(--card) !important; }
+.dark .maplibregl-ctrl-group { background: var(--card); }
+.dark .maplibregl-ctrl-group button span { filter: invert(1); }
+
+@keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.1); } }
+@keyframes puff { 0% { opacity: 0; transform: translate(0, 0) scale(0.6); } 30% { opacity: 0.7; } 100% { opacity: 0; transform: translate(4px, -14px) scale(1.5); } }
+@keyframes shimmer { to { background-position: -200% 0; } }
+.eye { animation: blink 5s infinite; transform-box: fill-box; transform-origin: center; }
+.puff { animation: puff 2.6s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+.skeleton { background: linear-gradient(90deg, var(--sunk) 25%, var(--line) 50%, var(--sunk) 75%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+
+/* The Android app draws under the clock and the gesture bar, so keep a green strip there and start below it */
+.phone-app {
+  --top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --screen: calc(100dvh - var(--top) - var(--bottom));
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+.phone-app body { padding-top: var(--top); padding-bottom: var(--bottom); }
+.phone-app body::before { content: ''; position: fixed; inset: 0 0 auto; height: var(--top); background: #0f3123; z-index: 70; }
+.phone-app :is(.sticky.top-0) { top: var(--top); }
+.phone-app :is(.fixed.inset-y-0) { top: var(--top); bottom: var(--bottom); }
+.phone-app .min-h-dvh { min-height: var(--screen); }
+.phone-app :is(input, textarea, .num) { user-select: text; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff; }
+}
