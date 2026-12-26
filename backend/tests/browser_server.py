@@ -11,6 +11,7 @@ from datetime import date
 from pathlib import Path
 
 import psycopg
+from dotenv import dotenv_values
 
 BACKEND = Path(__file__).resolve().parent.parent
 HOST = os.environ.get("TEST_PG", "dharti@127.0.0.1:5544")
@@ -27,20 +28,20 @@ def make(con, name: str, template: str | None = None) -> None:
     con.execute(f"CREATE DATABASE {name}" + (f" TEMPLATE {template}" if template else ""))
 
 
-# The day and the sample-data code decide if yesterday's copy can be used again
-stamp = f"{date.today()} {(BACKEND / 'app/seed.py').stat().st_mtime_ns} {max(p.stat().st_mtime_ns for p in (BACKEND / 'migrations/versions').glob('*.py'))}"
+# The day and the starting-data code decide if yesterday's copy can be used again
+stamp = f"{date.today()} {max((BACKEND / 'app' / f).stat().st_mtime_ns for f in ('seed.py', 'basics.py'))} {max(p.stat().st_mtime_ns for p in (BACKEND / 'migrations/versions').glob('*.py'))}"
 with psycopg.connect(f"postgresql://{HOST}/postgres", autocommit=True) as con:
     con.execute("SELECT pg_advisory_lock(5544)")          # two halves starting together take turns
     old = con.execute("SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = %s", [READY]).fetchone()
     if not old or old[0] != stamp:
         make(con, READY)
-        env = {**os.environ, "DATABASE_URL": url(READY)}
+        env = {**os.environ, "DATABASE_URL": url(READY), "SEED_PASSWORD": dotenv_values(BACKEND / ".env.example")["SEED_PASSWORD"]}
         subprocess.run([sys.executable, "-m", "alembic", "upgrade", "head"], cwd=BACKEND, env=env, check=True)
         subprocess.run([sys.executable, "-m", "app.seed"], cwd=BACKEND, env=env, check=True)
         con.execute(f"COMMENT ON DATABASE {READY} IS '{stamp}'")
     make(con, RUN, READY)
 
-os.environ |= {"DATABASE_URL": url(RUN), "UPLOAD_DIR": tempfile.mkdtemp(), "DEMO_MODE": "true", "WHATSAPP_TOKEN": "", "WHATSAPP_PHONE_ID": "", "RAZORPAY_KEY_ID": "", "RAZORPAY_KEY_SECRET": "",
+os.environ |= {"DATABASE_URL": url(RUN), "UPLOAD_DIR": tempfile.mkdtemp(), "PRACTICE_PAYMENT": "true", "WHATSAPP_TOKEN": "", "WHATSAPP_PHONE_ID": "", "RAZORPAY_KEY_ID": "", "RAZORPAY_KEY_SECRET": "",
                "UPI_ID": "dharti@testbank", "PUBLIC_URL": "http://192.168.1.5:8000"}
 sys.path.insert(0, str(BACKEND))
 import uvicorn  # noqa: E402

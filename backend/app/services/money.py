@@ -30,13 +30,9 @@ class Line:
     amount: Decimal
 
 
-def job_lines(name: str, unit: str, rate: Decimal, qty: Decimal, group: str | None, discount_pct: Decimal) -> list[Line]:
-    full = rupees(qty * rate)
-    lines = [Line(name, qty, unit, rate, full)]
-    if group and discount_pct:
-        off = rupees(full * discount_pct / 100)
-        lines.append(Line(f"{group} agreed rate, {discount_pct.normalize():f}% off", Decimal(1), "group", -off, -off))
-    return lines
+def job_line(name: str, unit: str, rate: Decimal, qty: Decimal) -> Line:
+    """Everyone pays the same rate."""
+    return Line(name, qty, unit, rate, rupees(qty * rate))
 
 
 @dataclass

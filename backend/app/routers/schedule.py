@@ -47,14 +47,14 @@ class Broken(BaseModel):
 
 
 @router.get("/schedule")
-def board(day: date | None = None, days: Annotated[int, F(ge=1, le=7)] = 1, db: Session = Depends(get_db), user: User = Depends(workshop)):
+def board(day: date | None = None, days: Annotated[int, F(ge=1, le=7)] = 1, db: Session = Depends(get_db, scope="function"), user: User = Depends(workshop)):
     first = day or today()
     span = Range(at(first), at(first + timedelta(days=days)))
     rows = db.scalars(select(Allocation).options(joinedload(Allocation.booking).joinedload(Booking.farmer).joinedload(Farmer.village), joinedload(Allocation.booking).joinedload(Booking.service))
                       .where(Allocation.status != "released", Allocation.during.op("&&")(span)).order_by(Allocation.during)).all()
     return {
         "day": first, "days": days,
-        "resources": [{"id": r.id, "name": r.name, "kind": r.kind, "status": r.status} for r in db.scalars(select(Resource).order_by(Resource.kind.desc(), Resource.id))],
+        "resources": [{"id": r.id, "name": r.name, "kind": r.kind, "status": r.status} for r in db.scalars(select(Resource).where(Resource.status != "retired").order_by(Resource.kind.desc(), Resource.id))],
         "blocks": [{"id": a.id, "resource_id": a.resource_id, "from": a.during.lower, "to": a.during.upper, "reason": a.reason, "status": a.booking.status if a.booking else "blocked",
                     "work_from": a.booking.planned_start if a.booking else a.during.lower, "booking_id": a.booking_id,
                     "ticket_no": a.booking and a.booking.ticket_no, "farmer": a.booking and a.booking.farmer.name, "village": a.booking and a.booking.farmer.village.name,
@@ -65,24 +65,24 @@ def board(day: date | None = None, days: Annotated[int, F(ge=1, le=7)] = 1, db: 
 
 
 @router.post("/schedule/plan", status_code=201)
-def make_plan(db: Session = Depends(get_db), user: User = Depends(office)):
+def make_plan(db: Session = Depends(get_db, scope="function"), user: User = Depends(office)):
     p = planner.propose(db, user)
     return {"id": p.id, **p.data}
 
 
 @router.post("/schedule/plan/{plan_id}/apply")
-def apply_plan(plan_id: int, db: Session = Depends(get_db), user: User = Depends(office)):
+def apply_plan(plan_id: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(office)):
     return {"jobs": planner.apply(db, plan_id, user)}
 
 
 @router.post("/schedule/by-hand")
-def by_hand(body: ByHand, db: Session = Depends(get_db), user: User = Depends(office)):
+def by_hand(body: ByHand, db: Session = Depends(get_db, scope="function"), user: User = Depends(office)):
     planner.place_by_hand(db, get_or_404(db, Booking, body.booking_id, "Booking"), body.start, body.crew, user)
     return {"ok": True}
 
 
 @router.post("/schedule/block")
-def block(body: Block, db: Session = Depends(get_db), user: User = Depends(office)):
+def block(body: Block, db: Session = Depends(get_db, scope="function"), user: User = Depends(office)):
     """Leave for a festival, or a machine kept back for repair."""
     if body.first_day < today() or body.last_day < body.first_day or (body.last_day - body.first_day).days > 60:
         raise HTTPException(422, "Check the dates.")
@@ -91,7 +91,7 @@ def block(body: Block, db: Session = Depends(get_db), user: User = Depends(offic
 
 
 @router.post("/schedule/rain-stop")
-def rain_stop(body: RainStop, db: Session = Depends(get_db), user: User = Depends(office)):
+def rain_stop(body: RainStop, db: Session = Depends(get_db, scope="function"), user: User = Depends(office)):
     """Rain stopped work: free that day's jobs, keep their tickets, tell the farmers."""
     if body.day < today():
         raise HTTPException(422, "That day has passed.")
@@ -106,12 +106,12 @@ def rain_stop(body: RainStop, db: Session = Depends(get_db), user: User = Depend
 
 
 @router.post("/queue/jump")
-def jump(body: Jump, db: Session = Depends(get_db), user: User = Depends(owner)):
+def jump(body: Jump, db: Session = Depends(get_db, scope="function"), user: User = Depends(owner)):
     """Only the owner, only with a reason, and everyone can see it."""
     planner.jump_queue(db, body.ticket, body.before, body.reason, user)
     return {"ok": True}
 
 
 @router.post("/breakdowns", status_code=201)
-def broken(body: Broken, db: Session = Depends(get_db), user: User = Depends(workshop)):
+def broken(body: Broken, db: Session = Depends(get_db, scope="function"), user: User = Depends(workshop)):
     return fieldwork.breakdown(db, user, body.resource_id, None, body.note)

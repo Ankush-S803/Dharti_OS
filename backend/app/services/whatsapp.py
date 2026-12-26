@@ -35,8 +35,7 @@ def _error(r: httpx.Response) -> dict:
 
 
 def deliver(m: Message, http: httpx.Client) -> None:
-    # The sample farmers have made-up numbers that could belong to someone, so only listed numbers get a real message.
-    if not (settings.whatsapp_token and settings.whatsapp_phone_id and m.phone in settings.whatsapp_numbers):
+    if not settings.reaches(m.phone):
         m.channel, m.status, m.sent_at = "simulator", "sent", now()
         return
     m.channel, m.tries = "whatsapp", (m.tries or 0) + 1

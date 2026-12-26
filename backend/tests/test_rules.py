@@ -4,7 +4,7 @@ from decimal import Decimal as D
 
 import pytest
 
-from app.services.money import billable_hours, job_lines, to_acres, tool_return
+from app.services.money import billable_hours, job_line, to_acres, tool_return
 from app.services.reader import read
 
 TODAY = date(2026, 6, 28)
@@ -19,17 +19,12 @@ def test_bigha_becomes_acres():
 def test_rotavator_bill_leaves_out_the_stuck_hour():
     hours = billable_hours(D("1204.0"), D("1208.5"), 60)
     assert hours == D("3.50")
-    assert job_lines("Rotavator", "hour", D(1000), hours, None, D(0))[0].amount == D("3500.00")
+    assert job_line("Rotavator", "hour", D(1000), hours).amount == D("3500.00")
 
 
 @pytest.mark.parametrize("rate,total", [(900, "3780.00"), (2000, "8400.00")])
 def test_acre_bills(rate, total):
-    assert job_lines("Job", "acre", D(rate), D("4.2"), None, D(0))[0].amount == D(total)
-
-
-def test_group_rate_is_a_separate_line():
-    lines = job_lines("Seed drill", "acre", D(900), D(4), "Hatod group", D(10))
-    assert [x.amount for x in lines] == [D("3600.00"), D("-360.00")]
+    assert job_line("Job", "acre", D(rate), D("4.2")).amount == D(total)
 
 
 def test_late_tool_with_damage():

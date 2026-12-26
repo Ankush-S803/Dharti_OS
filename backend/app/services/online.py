@@ -1,4 +1,4 @@
-"""Online payment with Razorpay payment links. Without keys, demo mode uses a practice page where no money moves.
+"""Online payment with Razorpay payment links. PRACTICE_PAYMENT=true gives testers a page where no money moves.
 
 A payment is written in the khata only after the gateway itself confirms it, never because a browser says so.
 """
@@ -24,7 +24,7 @@ API = "https://api.razorpay.com/v1"
 def provider() -> str | None:
     if settings.razorpay_key_id and settings.razorpay_key_secret:
         return "razorpay"
-    return "practice" if settings.demo_mode else None
+    return "practice" if settings.practice_payment else None
 
 
 def _ask(method: str, path: str, **kw) -> dict:

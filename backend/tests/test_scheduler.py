@@ -57,3 +57,15 @@ def test_a_drill_rush_needs_less_driving_than_strict_ticket_order():
     plans = [make_plan(rush(seed), World(RES), seconds=2) for seed in range(6)]
     saved = [1 - p["driving"] / p["driving_fair"] for p in plans]
     assert sum(saved) / len(saved) > 0.05
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_the_part_of_the_day_a_farmer_chose_is_kept(seed):
+    r = random.Random(seed)
+    slots = [None, (6 * 60 + 90, 10 * 60), (10 * 60, 13 * 60), (13 * 60, 15 * 60)]
+    jobs = [Job(j.id, j.kinds, j.place, min(j.minutes, 180), j.first_day, r.choice(slots)) for j in rush(seed, mixed=True)]
+    world = World(RES)
+    plan = make_plan(jobs, world, seconds=1)
+    assert not plan["unplaced"] and check({j.id: j for j in jobs}, plan["slots"], world) == []
+    asked = {j.id: j.slot for j in jobs}
+    assert all(asked[s.job_id][0] <= s.start % DAY <= asked[s.job_id][1] for s in plan["slots"] if asked[s.job_id])

@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import IntegrityError
 
 from .config import settings
-from .routers import assets, auth, field, insight, money, office, online, public, schedule
+from .routers import assets, auth, field, insight, machines, money, office, online, public, schedule
 from .services import events, rain, reader, speech, voice, worker
 
 log = logging.getLogger("dharti")
@@ -37,7 +37,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Dharti OS API", version="1.0.0", lifespan=lifespan)
-for module in (auth, office, schedule, field, assets, money, insight, public, online):
+for module in (auth, office, schedule, field, assets, machines, money, insight, public, online):
     app.include_router(module.router)
 
 

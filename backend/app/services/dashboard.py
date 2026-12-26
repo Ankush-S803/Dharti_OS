@@ -45,7 +45,7 @@ SELECT r.id, r.name, r.kind, r.status,
   (SELECT count(*) FROM jobs WHERE jobs.machine_id = r.id) AS jobs,
   coalesce((SELECT sum(extract(epoch FROM upper(x.during) - lower(x.during))) / 3600 FROM allocation x
      WHERE x.resource_id = r.id AND x.status = 'done' AND x.booking_id IS NOT NULL AND lower(x.during) >= :a AND lower(x.during) < :z), 0) AS busy_hours
-FROM resource r WHERE r.kind <> 'operator' ORDER BY income DESC, r.name
+FROM resource r WHERE r.kind <> 'operator' AND (r.status <> 'retired' OR EXISTS (SELECT 1 FROM jobs WHERE jobs.machine_id = r.id)) ORDER BY income DESC, r.name
 """
 
 
@@ -118,7 +118,7 @@ def services_due(db: Session) -> list[dict]:
       SELECT r.id, r.name, r.kind, r.status, r.meter, s.name AS service, s.every_hours,
         coalesce((SELECT max(meter) FROM service_log l WHERE l.resource_id = r.id), 0) AS last_meter,
         (SELECT max(done_on) FROM service_log l WHERE l.resource_id = r.id) AS last_on
-      FROM resource r JOIN service_rule s ON s.kind = r.kind ORDER BY r.name""")
+      FROM resource r JOIN service_rule s ON s.kind = r.kind WHERE r.status <> 'retired' ORDER BY r.name""")
     for m in out:
         m["hours_left"] = m["last_meter"] + m["every_hours"] - m["meter"]
         m["state"] = "overdue" if m["hours_left"] <= 0 else "soon" if m["hours_left"] <= warn else "ok"

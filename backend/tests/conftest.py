@@ -6,7 +6,8 @@ from pathlib import Path
 
 os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "postgresql+psycopg://dharti@127.0.0.1:5544/dharti_test")
 os.environ["UPLOAD_DIR"] = tempfile.mkdtemp()
-os.environ["DEMO_MODE"] = "true"
+os.environ["PRACTICE_PAYMENT"] = "true"
+os.environ |= {k: "" for k in ("WHATSAPP_TOKEN", "WHATSAPP_PHONE_ID", "WHATSAPP_ALLOWED", "OWNER_PHONE", "OWNER_PASSWORD")}
 
 import pytest
 from alembic import command
@@ -58,6 +59,6 @@ def client(app):
         if role not in made:
             made[role] = TestClient(app)
             if role:
-                assert made[role].post("/api/auth/login", json={"phone": PHONES[role], "password": PASSWORD}).status_code == 200
+                assert made[role].post("/api/auth/login", json={"login": PHONES[role], "password": PASSWORD}).status_code == 200
         return made[role]
     return get

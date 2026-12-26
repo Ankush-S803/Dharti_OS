@@ -17,7 +17,10 @@ SessionLocal = sessionmaker(engine, expire_on_commit=False)
 
 
 def get_db() -> Iterator[Session]:
-    """One transaction per request: commit if it worked, roll back if it did not."""
+    """One transaction per request: commit if it worked, roll back if it did not.
+
+    Always use it as Depends(get_db, scope="function"). Then the save is finished before the answer leaves.
+    """
     with SessionLocal() as db:
         try:
             yield db

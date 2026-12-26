@@ -45,13 +45,13 @@ def bill_page(i: Invoice) -> dict:
     return {**bill_row(i), "phone": i.farmer.phone, "token": i.token,
             "lines": [{"description": x.description, "qty": x.qty, "unit": x.unit, "rate": x.rate, "amount": x.amount} for x in i.lines],
             "payments": [{"amount": p.amount, "method": p.method, "at": p.received_at, "reference": p.reference} for p in i.payments],
-            "job": j and {"ticket_no": i.booking.ticket_no, "service": i.booking.service.name, "machine": j.machine.name, "operator": j.operator.name, "started_at": j.started_at, "ended_at": j.ended_at,
+            "job": j and {"ticket_no": i.booking.ticket_no, "service": i.booking.service.name, "service_hi": i.booking.service.name_hi, "machine": j.machine.name, "operator": j.operator.name, "started_at": j.started_at, "ended_at": j.ended_at,
                           "meter_start": j.meter_start, "meter_end": j.meter_end, "area_acres": j.area_acres, "confirmed_name": j.confirmed_name, "confirmed_at": j.confirmed_at,
                           "pauses": [{"reason": p.reason, "minutes": p.minutes, "billable": p.billable} for p in j.pauses]}}
 
 
 @router.get("/bills")
-def bills(show: Literal["all", "due", "overdue", "paid"] = "all", q: str = "", page: Annotated[int, Query(ge=1)] = 1, db: Session = Depends(get_db), user: User = Depends(office)):
+def bills(show: Literal["all", "due", "overdue", "paid"] = "all", q: str = "", page: Annotated[int, Query(ge=1)] = 1, db: Session = Depends(get_db, scope="function"), user: User = Depends(office)):
     tests = {"all": [], "paid": [Invoice.paid >= Invoice.total], "due": [Invoice.paid < Invoice.total], "overdue": [Invoice.paid < Invoice.total, Invoice.due_on < today()]}
     where = list(tests[show])
     if q.strip():
@@ -65,26 +65,26 @@ def bills(show: Literal["all", "due", "overdue", "paid"] = "all", q: str = "", p
 
 
 @router.get("/bills/{bill_id}")
-def bill(bill_id: int, db: Session = Depends(get_db), user: User = Depends(office)):
+def bill(bill_id: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(office)):
     i = get_or_404(db, Invoice, bill_id, "Bill")
     j = i.booking.job if i.booking else None
     return {**bill_page(i), "photo": j and j.photo, "signature": j and j.signature}
 
 
 @router.post("/bills/{bill_id}/pay", status_code=201)
-def pay(bill_id: int, body: Pay, db: Session = Depends(get_db), user: User = Depends(office)):
+def pay(bill_id: int, body: Pay, db: Session = Depends(get_db, scope="function"), user: User = Depends(office)):
     p = billing.pay(db, bill_id, body.amount, body.method, body.reference, body.client_id, user)
     return {"id": p.id, "amount": p.amount}
 
 
 @router.post("/bills/{bill_id}/remind")
-def remind(bill_id: int, db: Session = Depends(get_db), user: User = Depends(office)):
+def remind(bill_id: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(office)):
     billing.remind(db, get_or_404(db, Invoice, bill_id, "Bill"))
     return {"ok": True}
 
 
 @router.get("/finance")
-def finance(db: Session = Depends(get_db), user: User = Depends(owner)):
+def finance(db: Session = Depends(get_db, scope="function"), user: User = Depends(owner)):
     pay = db.execute(select(OperatorPay.operator_id, Resource.name, func.sum(OperatorPay.hours), func.sum(OperatorPay.amount), func.count())
                      .join(Resource, Resource.id == OperatorPay.operator_id).where(OperatorPay.paid_on.is_(None)).group_by(OperatorPay.operator_id, Resource.name).order_by(Resource.name)).all()
     return {"operators": [{"id": i, "name": n, "hours": h, "amount": a, "jobs": c} for i, n, h, a, c in pay],
@@ -94,7 +94,7 @@ def finance(db: Session = Depends(get_db), user: User = Depends(owner)):
 
 
 @router.post("/finance/operators/pay")
-def pay_operator(body: Upto, db: Session = Depends(get_db), user: User = Depends(owner)):
+def pay_operator(body: Upto, db: Session = Depends(get_db, scope="function"), user: User = Depends(owner)):
     """Marks the wages as paid. The money itself is handed over outside the app."""
     done = db.scalars(update(OperatorPay).where(OperatorPay.operator_id == body.operator_id, OperatorPay.paid_on.is_(None), OperatorPay.earned_on <= body.up_to)
                       .values(paid_on=today()).returning(OperatorPay.amount)).all()
@@ -106,7 +106,7 @@ def pay_operator(body: Upto, db: Session = Depends(get_db), user: User = Depends
 
 
 @router.post("/finance/emis/{emi_id}/paid")
-def emi_paid(emi_id: int, db: Session = Depends(get_db), user: User = Depends(owner)):
+def emi_paid(emi_id: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(owner)):
     e = get_or_404(db, LoanEmi, emi_id, "EMI")
     if e.paid_on:
         raise HTTPException(409, "This EMI is already marked as paid.")
@@ -116,7 +116,7 @@ def emi_paid(emi_id: int, db: Session = Depends(get_db), user: User = Depends(ow
 
 
 @router.post("/finance/subsidies/{claim_id}/next")
-def subsidy_next(claim_id: int, db: Session = Depends(get_db), user: User = Depends(owner)):
+def subsidy_next(claim_id: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(owner)):
     s = get_or_404(db, SubsidyClaim, claim_id, "Claim")
     if s.status == STEPS[-1]:
         raise HTTPException(409, "This claim is complete.")

@@ -11,7 +11,7 @@ from sqlalchemy.dialects.postgresql import Range
 from sqlalchemy.orm import Session
 
 from ..config import TZ, settings
-from ..models import Allocation, Booking, Breakdown, DieselFill, Farmer, JobLog, JobPause, OperatorPay, Resource, User
+from ..models import Allocation, Booking, Breakdown, DieselFill, Farmer, JobLog, JobPause, MachineType, OperatorPay, Resource, User
 from . import messages, planner
 from .billing import make_bill
 from .common import audit, get_or_404, setting, today
@@ -19,7 +19,11 @@ from .events import announce
 from .money import billable_hours, rupees
 
 MAGIC = {b"\xff\xd8\xff": "jpg", b"\x89PNG\r\n\x1a\n": "png", b"RIFF": "webp"}
-ENGINES = ("tractor", "harvester")
+
+
+def engines(db: Session) -> set[str]:
+    """Machine types that drive themselves, so they have an hour meter and a diesel tank."""
+    return set(db.scalars(select(MachineType.code).where(MachineType.engine)))
 
 
 def save_image(data_url: str) -> str:
@@ -65,7 +69,10 @@ def start(db: Session, user: User, booking_id: int, at: datetime, meter: Decimal
         return {"job_id": b.job.id}
     if b.status != "scheduled":
         raise HTTPException(409, "This job is not ready to start.")
-    engine = next(crew[k] for k in ENGINES if k in crew)
+    own = engines(db)
+    engine = next((crew[k] for k in b.service.needs if k in crew and k in own), None)
+    if engine is None:
+        raise HTTPException(409, "This job has no machine with an hour meter. Call the office.")
     if meter < engine.meter:
         raise HTTPException(422, f"{engine.name} was last at {engine.meter} hours. The start reading can't be lower.")
     if meter > engine.meter + 100:
@@ -134,8 +141,8 @@ def confirm(db: Session, user: User, booking_id: int, name: str, signature: str)
 
 def diesel(db: Session, user: User, resource_id: int, booking_id: int | None, litres: Decimal, amount: Decimal, at: datetime) -> dict:
     engine = get_or_404(db, Resource, resource_id, "Machine")
-    if engine.kind not in ENGINES:
-        raise HTTPException(422, "Diesel goes to a tractor or a harvester.")
+    if engine.kind not in engines(db):
+        raise HTTPException(422, "Diesel goes to a machine with its own engine, such as a tractor.")
     if booking_id:
         _mine(db, booking_id, user)
     db.add(DieselFill(resource_id=engine.id, booking_id=booking_id, litres=litres, amount=amount, filled_at=_when(at), user_id=user.id))
@@ -172,15 +179,15 @@ def jobs_for(db: Session, user: User) -> list[dict]:
     rows = db.scalars(select(Booking).join(Allocation).where(
         Allocation.resource_id == user.resource_id, Allocation.status != "released", Booking.planned_start >= since,
         Booking.status.in_(["scheduled", "in_progress", "done"])).order_by(Booking.planned_start).limit(20)).unique().all()
-    out = []
+    out, own = [], engines(db)
     for b in rows:
         crew = [a.resource for a in db.scalars(select(Allocation).where(Allocation.booking_id == b.id, Allocation.status != "released")) if a.resource.kind != "operator"]
-        engine = next((r for r in crew if r.kind in ENGINES), None)
+        engine = next((r for r in crew if r.kind in own), None)
         f: Farmer = b.farmer
         out.append({
             "booking_id": b.id, "ticket_no": b.ticket_no, "status": b.status, "start": b.planned_start, "end": b.planned_end,
             "service": b.service.name, "service_hi": b.service.name_hi, "unit": b.service.unit, "rate": b.service.rate,
-            "discount_pct": f.group.discount_pct if f.group else 0, "farmer": f.name, "phone": f.phone, "village": f.village.name, "village_hi": f.village.name_hi,
+            "slot": b.slot, "farmer": f.name, "phone": f.phone, "village": f.village.name, "village_hi": f.village.name_hi,
             "lat": f.village.lat, "lng": f.village.lng, "field": b.field.name, "area_acres": b.area_acres, "crop": b.crop,
             "machines": [{"id": r.id, "name": r.name, "kind": r.kind} for r in crew], "engine_id": engine and engine.id, "meter": engine and engine.meter,
             "started_at": b.job and b.job.started_at, "meter_start": b.job and b.job.meter_start, "meter_end": b.job and b.job.meter_end,

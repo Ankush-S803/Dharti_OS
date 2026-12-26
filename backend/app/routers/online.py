@@ -36,7 +36,7 @@ def out(o: OnlinePayment) -> dict:
 
 
 @router.post("/public/bill/{token}/online", status_code=201)
-def pay_online(token: Token, body: Start, db: Session = Depends(get_db)):
+def pay_online(token: Token, body: Start, db: Session = Depends(get_db, scope="function")):
     inv = db.scalar(select(Invoice).where(Invoice.token == token))
     if inv is None:
         raise HTTPException(404, "Bill not found. Check the link.")
@@ -45,15 +45,15 @@ def pay_online(token: Token, body: Start, db: Session = Depends(get_db)):
 
 
 @router.get("/public/online/{online_id}")
-def online_status(online_id: OnlineId, db: Session = Depends(get_db)):
+def online_status(online_id: OnlineId, db: Session = Depends(get_db, scope="function")):
     return out(online.check(db, get_or_404(db, OnlinePayment, online_id, "Payment")))
 
 
 @router.post("/public/online/{online_id}/practice")
-def practice(online_id: OnlineId, body: Practice, db: Session = Depends(get_db)):
+def practice(online_id: OnlineId, body: Practice, db: Session = Depends(get_db, scope="function")):
     """Only for the practice page. A real Razorpay payment can never be finished here."""
     o = get_or_404(db, OnlinePayment, online_id, "Payment")
-    if o.provider != "practice" or not settings.demo_mode:
+    if o.provider != "practice" or not settings.practice_payment:
         raise HTTPException(403, "This payment can only be finished on the payment page.")
     return out(online.finish(db, o.id, body.result == "paid", f"PRACTICE-{o.id[:8].upper()}"))
 

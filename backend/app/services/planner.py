@@ -10,12 +10,14 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from ..config import TZ
-from ..models import Allocation, Booking, Farmer, Plan, Resource, User
+from ..models import Allocation, Booking, Farmer, Plan, Resource, Service, User
 from . import messages
 from .common import at, audit, get_or_404, setting, today
 from .events import announce
+from .geo import BASE, travel_minutes
 from .scheduler import Busy, Job, World, _drive_to, _windows, make_plan
 
+SLOTS = {"morning": (6, 10), "midday": (10, 14), "afternoon": (14, 18)}            # hours in which the work should start
 QUEUE_ORDER = (func.coalesce(Booking.queue_rank, Booking.ticket_no), Booking.ticket_no)
 LOAD = (joinedload(Booking.farmer).joinedload(Farmer.village), joinedload(Booking.service), joinedload(Booking.field))
 
@@ -24,9 +26,31 @@ def is_clash(e: IntegrityError) -> bool:
     return getattr(e.orig, "sqlstate", None) == "23P01"
 
 
+def minutes_for(acres: Decimal, service: Service) -> int:
+    return max(30, math.ceil(float(acres / service.acres_per_hour) * 12) * 5)
+
+
 def job_minutes(b: Booking) -> int:
-    hours = b.area_acres / b.service.acres_per_hour
-    return max(30, math.ceil(float(hours) * 12) * 5)
+    return minutes_for(b.area_acres, b.service)
+
+
+def slot_window(slot: str, minutes: int, world: World, place: tuple[float, float]) -> tuple[int, int] | None:
+    """First and last minute the job may start. None when the job is too long, or the office closed, for that part of the day."""
+    if slot not in SLOTS:
+        return None
+    first, last = max(SLOTS[slot][0] * 60, world.day_start + travel_minutes(BASE, place, world.kmph)), min(SLOTS[slot][1] * 60, world.day_end - minutes)
+    return (first, last) if first <= last else None
+
+
+def free_machines(db: Session, service: Service, day: date, minutes: int, place: tuple[float, float]) -> dict:
+    """How many full teams (machine, tractor, operator) could still take this job, for each part of the day."""
+    world = load_world(db, day)
+    out = {}
+    for slot in ("any", *SLOTS):
+        window = slot_window(slot, minutes, world, place)
+        job = Job(0, tuple(service.needs), place, minutes, slot=window)
+        out[slot] = 0 if slot != "any" and window is None else min(sum(bool(_windows(world, world.busy.get(r, []), job, 0)) for r in world.resources.get(kind, [])) for kind in service.needs)
+    return out
 
 
 def waiting(db: Session) -> list[Booking]:
@@ -56,13 +80,15 @@ def propose(db: Session, user: User) -> Plan:
     if not bookings:
         raise HTTPException(409, "No bookings are waiting to be planned.")
     day0, names = today(), {r.id: r for r in db.scalars(select(Resource))}
-    jobs = [Job(b.id, tuple(b.service.needs), (b.farmer.village.lat, b.farmer.village.lng), job_minutes(b), max(0, (b.wanted_on - day0).days)) for b in bookings]
-    plan = make_plan(jobs, load_world(db, day0))
+    world = load_world(db, day0)
+    place = lambda b: (b.farmer.village.lat, b.farmer.village.lng)
+    jobs = [Job(b.id, tuple(b.service.needs), place(b), job_minutes(b), max(0, (b.wanted_on - day0).days), slot_window(b.slot, job_minutes(b), world, place(b))) for b in bookings]
+    plan = make_plan(jobs, world)
     by_id, stamp = {b.id: b for b in bookings}, lambda m: (at(day0) + timedelta(minutes=m)).isoformat()
     slots = []
     for s in sorted(plan["slots"], key=lambda s: s.start):
         b = by_id[s.job_id]
-        slots.append({"booking_id": b.id, "ticket_no": b.ticket_no, "farmer": b.farmer.name, "village": b.farmer.village.name, "service": b.service.name,
+        slots.append({"booking_id": b.id, "ticket_no": b.ticket_no, "farmer": b.farmer.name, "village": b.farmer.village.name, "service": b.service.name, "slot": b.slot,
                       "start": stamp(s.start), "end": stamp(s.end), "fair_start": stamp(s.fair_start), "shift_minutes": s.start - s.fair_start,
                       "crew": [{"id": r, "name": names[r].name, "travel": t} for r, t in zip(s.crew, s.travel)]})
     row = Plan(created_by=user.id, data={
@@ -115,6 +141,8 @@ def place_by_hand(db: Session, b: Booking, start: datetime, crew: list[int], use
     chosen = {r.id: r for r in db.scalars(select(Resource).where(Resource.id.in_(crew)))}
     if sorted(r.kind for r in chosen.values()) != sorted(b.service.needs) or len(chosen) != len(crew):
         raise HTTPException(422, "This job needs: " + ", ".join(k.replace("_", " ") for k in b.service.needs) + ".")
+    if gone := [r.name for r in chosen.values() if r.status == "retired"]:
+        raise HTTPException(409, f"{gone[0]} is no longer in use.")
     if down := [r.name for r in chosen.values() if r.status == "down"]:
         raise HTTPException(409, f"{down[0]} is under repair.")
     day0 = start.astimezone(TZ).date()

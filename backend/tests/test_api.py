@@ -1,5 +1,6 @@
 """The full journey and every promise in the master plan, against a real PostgreSQL."""
 import base64
+import re
 import threading
 import uuid
 from datetime import date, datetime, timedelta
@@ -7,12 +8,13 @@ from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, text
+from sqlalchemy import event, select, text
 from sqlalchemy.exc import IntegrityError
 
-from app.config import TZ
+from app.config import TZ, settings
 from app.db import SessionLocal
-from app.models import Allocation, Booking, Field, KhataEntry, Resource, ToolLoan, User
+from app.models import Allocation, Booking, Field, KhataEntry, Message, Resource, ToolLoan, User
+from conftest import PASSWORD, PHONES
 
 PNG = "data:image/png;base64," + base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 60).decode()
 soon = lambda n=1: (datetime.now(TZ).date() + timedelta(days=n)).isoformat()
@@ -39,6 +41,11 @@ def ids(kind: str) -> list[int]:
         return list(db.scalars(select(Resource.id).where(Resource.kind == kind).order_by(Resource.id)))
 
 
+def sent_code(phone: str) -> str:
+    with SessionLocal() as db:
+        return re.search(r"\d{6}", db.scalars(select(Message.body).where(Message.phone == phone, Message.kind == "code").order_by(Message.id.desc())).first())[0]
+
+
 def set_job_now(booking_id: int) -> None:
     """Put a job on the test operator's phone for today, whatever the clock says."""
     from sqlalchemy.dialects.postgresql import Range
@@ -47,7 +54,7 @@ def set_job_now(booking_id: int) -> None:
         now = datetime.now(TZ)
         b.status, b.planned_start, b.planned_end, b.fair_start = "scheduled", now, now + timedelta(minutes=1), now
         for k in b.service.needs:
-            db.add(Allocation(booking_id=b.id, resource_id=ids(k)[0], during=Range(now, now + timedelta(minutes=1))))
+            db.add(Allocation(booking_id=b.id, resource_id=ids(k)[0], during=Range(now, now + timedelta(milliseconds=1))))
 
 
 def test_roles_are_checked_on_the_server(client):
@@ -62,14 +69,18 @@ def test_roles_are_checked_on_the_server(client):
 
 def test_wrong_password_locks_after_five_tries(app):
     c = TestClient(app)
-    codes = [c.post("/api/auth/login", json={"phone": "6999999999", "password": "nope"}).status_code for _ in range(6)]
+    codes = [c.post("/api/auth/login", json={"login": "6999999999", "password": "nope"}).status_code for _ in range(6)]
     assert codes == [401] * 5 + [429]
 
 
-def test_farmer_signs_up_books_and_sees_a_ticket(app):
+def test_farmer_signs_up_books_and_sees_a_ticket(app, monkeypatch):
     c = TestClient(app)
     who = {"name": "Naya Kisan", "phone": "6200000009", "password": "long-enough", "village_id": 2}
-    code = ok(c.post("/api/auth/signup", json=who))["demo_code"]
+    monkeypatch.setattr(settings, "whatsapp_token", "t")
+    monkeypatch.setattr(settings, "whatsapp_phone_id", "1")
+    monkeypatch.setattr(settings, "whatsapp_allowed", "*")
+    assert ok(c.post("/api/auth/signup", json=who)) == {"code_sent": True}
+    code = sent_code(who["phone"])
     wrong = "000000" if code != "000000" else "111111"
     assert c.post("/api/auth/verify", json={"phone": who["phone"], "code": wrong}).status_code == 422
     me = ok(c.post("/api/auth/verify", json={"phone": who["phone"], "code": code}))
@@ -267,7 +278,7 @@ def test_requests_are_read_and_never_lost(client):
 
 
 @pytest.mark.parametrize("path", ["/api/lookups", "/api/farmers?q=ram", "/api/farmers/1", "/api/requests?status=all", "/api/bookings?status=all", "/api/schedule?days=7", "/api/tools", "/api/workshop", "/api/bills", "/api/finance", "/api/todo",
-                                  "/api/dashboard?period=today", "/api/dashboard?period=week", "/api/reports/machines.csv", "/api/reports/dues.csv", "/api/reports/bills.csv", "/api/map", "/api/messages", "/api/team", "/api/rain", "/api/public/start"])
+                                  "/api/dashboard?period=today", "/api/dashboard?period=week", "/api/reports/machines.csv", "/api/reports/dues.csv", "/api/reports/bills.csv", "/api/map", "/api/messages", "/api/team", "/api/rain", "/api/rain/months", "/api/machines", "/api/public/start"])
 def test_every_page_loads_for_the_owner(client, path):
     assert client("owner").get(path).status_code == 200
 
@@ -279,7 +290,29 @@ def test_owner_settings_and_team(client, app):
     new = {"name": "Ravi Desk", "phone": "6300000001", "password": "a-new-password", "role": "staff"}
     uid = ok(owner.post("/api/team", json=new), 201)["id"]
     c = TestClient(app)
-    ok(c.post("/api/auth/login", json={"phone": new["phone"], "password": new["password"]}))
+    ok(c.post("/api/auth/login", json={"login": new["phone"], "password": new["password"]}))
     ok(owner.patch(f"/api/team/{uid}", json={"active": False}))
     assert c.get("/api/auth/me").status_code == 401
     assert client("staff").post("/api/team", json=new).status_code == 403
+
+
+def test_saved_before_the_answer(app, client):
+    """The answer may only leave when the data is safe. Otherwise the next request can miss it, or a failed save looks fine."""
+    order = []
+
+    async def watched(scope, receive, send):
+        async def say(message):
+            if message["type"] == "http.response.start":
+                order.append("answered")
+            await send(message)
+        await app(scope, receive, say)
+
+    def saved(_):
+        order.append("saved")
+
+    event.listen(SessionLocal, "after_commit", saved)
+    try:
+        assert TestClient(watched).post("/api/auth/login", json={"login": PHONES["staff"], "password": PASSWORD}).status_code == 200
+    finally:
+        event.remove(SessionLocal, "after_commit", saved)
+    assert order == ["saved", "answered"]

@@ -1,11 +1,12 @@
 """Background thread: sends queued messages and the daily reminders."""
 import logging
 import threading
+from datetime import timedelta
 
 import httpx
 from sqlalchemy import or_, select
 
-from ..config import TZ, settings
+from ..config import TZ
 from ..db import SessionLocal
 from ..models import Message
 from ..security import now
@@ -28,21 +29,23 @@ def send_waiting(http: httpx.Client) -> int:
 
 
 def run(stop: threading.Event) -> None:
-    reminded = fresh_on = None
+    reminded = moved_on = rained = None
     with httpx.Client(timeout=10) as http:
         while not stop.wait(2):
             try:
                 while send_waiting(http) == 50:
                     pass
                 t = now().astimezone(TZ)
-                if settings.demo_mode and fresh_on != t.date():
+                if moved_on != t.date():
                     with SessionLocal.begin() as db:
-                        fresh.roll(db)
-                    fresh_on = t.date()
+                        fresh.roll(db)                       # does nothing for a real business
+                    moved_on = t.date()
                 if t.hour >= 9 and reminded != t.date():
                     with SessionLocal.begin() as db:
                         billing.daily_reminders(db)
                     reminded = t.date()
+                if rained is None or t - rained >= timedelta(hours=6):
+                    rained = t
                     with SessionLocal.begin() as db:
                         rain.refresh(db, http)
             except Exception:

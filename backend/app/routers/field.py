@@ -83,12 +83,12 @@ def run(db: Session, user: User, a) -> dict:
 
 
 @router.get("/operator/jobs")
-def jobs(db: Session = Depends(get_db), user: User = Depends(operator)):
+def jobs(db: Session = Depends(get_db, scope="function"), user: User = Depends(operator)):
     return {"operator": user.name, "jobs": fieldwork.jobs_for(db, user)}
 
 
 @router.post("/sync")
-def sync(body: Batch, db: Session = Depends(get_db), user: User = Depends(operator)):
+def sync(body: Batch, db: Session = Depends(get_db, scope="function"), user: User = Depends(operator)):
     """Each action succeeds or fails alone. Sending the same action twice changes nothing."""
     out = []
     for a in body.actions:

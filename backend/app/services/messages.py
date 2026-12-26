@@ -5,7 +5,7 @@ from decimal import Decimal
 from sqlalchemy.orm import Session
 
 from ..config import TZ
-from ..models import Booking, Farmer, Invoice, Message, ToolLoan
+from ..models import Booking, Farmer, Invoice, Message, Request, ToolLoan
 
 SIGN = "— धरती एग्री रेंटल्स"
 MONTHS = ["जनवरी", "फ़रवरी", "मार्च", "अप्रैल", "मई", "जून", "जुलाई", "अगस्त", "सितंबर", "अक्टूबर", "नवंबर", "दिसंबर"]
@@ -39,8 +39,12 @@ def send(db: Session, farmer: Farmer, kind: str, body: str) -> None:
     db.add(Message(farmer_id=farmer.id, phone=farmer.phone, kind=kind, body=f"नमस्ते {first} जी, {body}\n{SIGN}"))
 
 
+SLOTS = {"morning": ", सुबह 6 से 10 बजे", "midday": ", सुबह 10 से दोपहर 2 बजे", "afternoon": ", दोपहर 2 से शाम 6 बजे"}
+NO_MACHINE = "अभी कोई मशीन खाली नहीं है। मशीन खाली होते ही हम आपको फोन करेंगे।"
+
+
 def booked(db: Session, b: Booking) -> None:
-    send(db, b.farmer, "booked", f"आपकी {b.service.name_hi} बुकिंग मिल गई है। टोकन {b.ticket_no}। खेत: {num(b.area_acres)} एकड़। समय तय होते ही हम बताएँगे।")
+    send(db, b.farmer, "booked", f"आपकी {b.service.name_hi} बुकिंग मिल गई है। टोकन {b.ticket_no}। दिन: {day(b.wanted_on)}{SLOTS.get(b.slot, '')}। खेत: {num(b.area_acres)} एकड़। समय तय होते ही हम बताएँगे।")
 
 
 def scheduled(db: Session, b: Booking) -> None:
@@ -57,7 +61,13 @@ def delayed(db: Session, b: Booking, why: str) -> None:
 
 
 def cancelled(db: Session, b: Booking) -> None:
-    send(db, b.farmer, "cancelled", f"आपकी {b.service.name_hi} बुकिंग (टोकन {b.ticket_no}) रद्द कर दी गई है।")
+    send(db, b.farmer, "cancelled", f"आपकी {b.service.name_hi} बुकिंग (टोकन {b.ticket_no}) रद्द कर दी गई है।" + (f" {b.cancel_note}" if b.cancel_note else ""))
+
+
+def request_closed(db: Session, r: Request) -> None:
+    """Someone who called may not be a saved farmer yet, so this goes to the number."""
+    name = f" {r.farmer.name.split()[0]} जी" if r.farmer else ""
+    db.add(Message(farmer_id=r.farmer_id, phone=r.phone, kind="cancelled", body=f"नमस्ते{name}, {r.close_note}\n{SIGN}"))
 
 
 def billed(db: Session, inv: Invoice) -> None:

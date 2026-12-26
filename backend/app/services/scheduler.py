@@ -23,6 +23,7 @@ class Job:
     place: tuple[float, float]
     minutes: int
     first_day: int = 0
+    slot: tuple[int, int] | None = None # the farmer's part of the day: first and last start, in minutes from midnight
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,8 @@ def _windows(world: World, taken: list[Busy], job: Job, day: int) -> list[tuple[
             latest = nxt.block_start - job.minutes
             if nxt.place:
                 latest = min(latest, nxt.start - travel_minutes(job.place, nxt.place, world.kmph) - job.minutes)
+        if job.slot:
+            earliest, latest = max(earliest, day * DAY + job.slot[0]), min(latest, day * DAY + job.slot[1])
         if earliest <= latest:
             out.append((earliest, latest))
         if nxt:
@@ -144,7 +147,8 @@ def _route(jobs: dict[int, Job], slots: list[Slot], teams: list[tuple[int, ...]]
     drive = [[travel_minutes(a, b, world.kmph) for b in place] for a in place]
 
     m = cp_model.CpModel()
-    start = [m.new_int_var(opens, min(closes - mins[i], slots[i].fair_start + world.max_shift), "") for i in range(n)]
+    asked = [jobs[s.job_id].slot or (0, DAY) for s in slots]
+    start = [m.new_int_var(max(opens, day * DAY + asked[i][0]), min(closes - mins[i], slots[i].fair_start + world.max_shift, day * DAY + asked[i][1]), "") for i in range(n)]
     arcs, cost, first, follows = [], [], [], {}
     for j in range(n):
         f = m.new_bool_var("")
@@ -216,6 +220,8 @@ def check(jobs: dict[int, Job], slots: list[Slot], world: World) -> list[str]:
             bad.append(f"job {s.job_id}: wrong crew")
         if s.start < max(world.now, day * DAY + world.day_start) or s.end > day * DAY + world.day_end or day < job.first_day:
             bad.append(f"job {s.job_id}: outside working hours")
+        if job.slot and not job.slot[0] <= s.start - day * DAY <= job.slot[1]:
+            bad.append(f"job {s.job_id}: not in the part of the day the farmer chose")
         if day != s.fair_start // DAY or s.start > s.fair_start + world.max_shift:
             bad.append(f"job {s.job_id}: breaks the promise to the farmer")
         for r, t in zip(s.crew, s.travel):

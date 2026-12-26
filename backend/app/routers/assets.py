@@ -55,14 +55,14 @@ def loan_out(x: ToolLoan) -> dict:
 
 
 @router.get("/tools")
-def tools(db: Session = Depends(get_db), user: User = Depends(office)):
+def tools(db: Session = Depends(get_db, scope="function"), user: User = Depends(office)):
     loans = db.scalars(select(ToolLoan).options(joinedload(ToolLoan.tool), joinedload(ToolLoan.farmer).joinedload(Farmer.village)).where(ToolLoan.returned_on.is_(None)).order_by(ToolLoan.due_on)).all()
     return {"tools": [{"id": t.id, "code": t.code, "kind": t.kind, "condition": t.condition, "status": t.status} for t in db.scalars(select(Tool).order_by(Tool.kind, Tool.code))],
             "loans": [loan_out(x) for x in loans], "day_rate": setting(db, "tool_day_rate"), "deposit": setting(db, "tool_deposit")}
 
 
 @router.post("/tools/{tool_id}/out", status_code=201)
-def check_out(tool_id: int, body: Out, db: Session = Depends(get_db), user: User = Depends(office)):
+def check_out(tool_id: int, body: Out, db: Session = Depends(get_db, scope="function"), user: User = Depends(office)):
     tool = db.scalar(select(Tool).where(Tool.id == tool_id).with_for_update())
     if tool is None:
         raise HTTPException(404, "Tool not found.")
@@ -80,7 +80,7 @@ def check_out(tool_id: int, body: Out, db: Session = Depends(get_db), user: User
 
 
 @router.post("/loans/{loan_id}/back")
-def check_in(loan_id: int, body: Back, db: Session = Depends(get_db), user: User = Depends(office)):
+def check_in(loan_id: int, body: Back, db: Session = Depends(get_db, scope="function"), user: User = Depends(office)):
     x = db.scalar(select(ToolLoan).where(ToolLoan.id == loan_id).with_for_update())
     if x is None:
         raise HTTPException(404, "Loan not found.")
@@ -97,7 +97,7 @@ def check_in(loan_id: int, body: Back, db: Session = Depends(get_db), user: User
 
 
 @router.post("/loans/{loan_id}/remind")
-def chase(loan_id: int, db: Session = Depends(get_db), user: User = Depends(office)):
+def chase(loan_id: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(office)):
     x = get_or_404(db, ToolLoan, loan_id, "Loan")
     late = (today() - x.due_on).days
     if x.returned_on or late <= 0:
@@ -108,7 +108,7 @@ def chase(loan_id: int, db: Session = Depends(get_db), user: User = Depends(offi
 
 
 @router.post("/tools/{tool_id}/repaired")
-def repaired(tool_id: int, db: Session = Depends(get_db), user: User = Depends(workshop)):
+def repaired(tool_id: int, db: Session = Depends(get_db, scope="function"), user: User = Depends(workshop)):
     t = get_or_404(db, Tool, tool_id, "Tool")
     if t.status != "repair":
         raise HTTPException(409, f"{t.code} is not under repair.")
@@ -118,16 +118,16 @@ def repaired(tool_id: int, db: Session = Depends(get_db), user: User = Depends(w
 
 
 @router.get("/workshop")
-def workshop_page(db: Session = Depends(get_db), user: User = Depends(workshop)):
+def workshop_page(db: Session = Depends(get_db, scope="function"), user: User = Depends(workshop)):
     recent = db.scalars(select(Breakdown).options(joinedload(Breakdown.resource)).order_by(Breakdown.fixed_at.is_not(None), Breakdown.id.desc()).limit(12))
     return {"machines": dashboard.services_due(db),
-            "all_machines": [{"id": r.id, "name": r.name, "status": r.status} for r in db.scalars(select(Resource).where(Resource.kind != "operator").order_by(Resource.name))],
+            "all_machines": [{"id": r.id, "name": r.name, "status": r.status} for r in db.scalars(select(Resource).where(Resource.kind != "operator", Resource.status != "retired").order_by(Resource.name))],
             "parts": [{"id": p.id, "name": p.name, "fits": p.fits, "stock": p.stock, "min_stock": p.min_stock, "unit_cost": p.unit_cost} for p in db.scalars(select(SparePart).order_by(SparePart.stock - SparePart.min_stock))],
             "breakdowns": [{"id": b.id, "machine": b.resource.name, "note": b.note, "reported_at": b.reported_at, "fixed_at": b.fixed_at, "cost": b.cost} for b in recent]}
 
 
 @router.post("/breakdowns/{breakdown_id}/fixed")
-def fixed(breakdown_id: int, body: Fixed, db: Session = Depends(get_db), user: User = Depends(workshop)):
+def fixed(breakdown_id: int, body: Fixed, db: Session = Depends(get_db, scope="function"), user: User = Depends(workshop)):
     b = db.scalar(select(Breakdown).where(Breakdown.id == breakdown_id).with_for_update())
     if b is None:
         raise HTTPException(404, "Breakdown not found.")
@@ -148,7 +148,7 @@ def fixed(breakdown_id: int, body: Fixed, db: Session = Depends(get_db), user: U
 
 
 @router.post("/machines/{resource_id}/serviced")
-def serviced(resource_id: int, body: Serviced, db: Session = Depends(get_db), user: User = Depends(workshop)):
+def serviced(resource_id: int, body: Serviced, db: Session = Depends(get_db, scope="function"), user: User = Depends(workshop)):
     r = get_or_404(db, Resource, resource_id, "Machine")
     if r.kind == "operator":
         raise HTTPException(422, "Choose a machine.")
@@ -159,7 +159,7 @@ def serviced(resource_id: int, body: Serviced, db: Session = Depends(get_db), us
 
 
 @router.post("/parts/{part_id}/stock")
-def add_stock(part_id: int, body: Stock, db: Session = Depends(get_db), user: User = Depends(workshop)):
+def add_stock(part_id: int, body: Stock, db: Session = Depends(get_db, scope="function"), user: User = Depends(workshop)):
     p = db.scalar(select(SparePart).where(SparePart.id == part_id).with_for_update())
     if p is None:
         raise HTTPException(404, "Part not found.")

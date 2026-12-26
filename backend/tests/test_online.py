@@ -204,7 +204,7 @@ def test_whatsapp_sending_retries_ticks_and_template(client, monkeypatch):
 
 # ---------- Android app ----------
 def test_the_app_signs_in_with_a_token_and_browsers_never_see_it(client, app):
-    who = {"phone": PHONES["operator"], "password": PASSWORD}
+    who = {"login": PHONES["operator"], "password": PASSWORD}
     web = TestClient(app).post("/api/auth/login", json=who)
     assert "token" not in web.json() and "httponly" in web.headers["set-cookie"].lower()
     phone = TestClient(app)

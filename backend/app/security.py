@@ -64,7 +64,7 @@ def end_session(db: Session, request: Request, response: Response) -> None:
     response.delete_cookie(COOKIE)
 
 
-def current_user(request: Request, db: Session = Depends(get_db)) -> User:
+def current_user(request: Request, db: Session = Depends(get_db, scope="function")) -> User:
     token = _token(request)
     row = token and db.get(LoginSession, sha(token))
     if not row or row.expires_at < now() or not row.user.active:

@@ -13,7 +13,14 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=BACKEND / ".env", extra="ignore")
 
     database_url: str = "postgresql+psycopg://dharti@127.0.0.1:5544/dharti"
-    demo_mode: bool = True          # one-tap demo logins and on-screen sign-up codes
+    sample_data: bool = False       # python -m app.start fills an empty database with a made-up business
+    practice_payment: bool = False  # a payment page where no money moves, only for testing
+
+    # The first account of a new business. Used once, when there is no owner yet.
+    owner_name: str = "Owner"
+    owner_phone: str = ""
+    owner_password: str = ""
+
     session_hours: int = 72
     cookie_secure: bool = False     # set true when served over HTTPS
     upload_dir: Path = BACKEND / "uploads"
@@ -22,12 +29,12 @@ class Settings(BaseSettings):
     # Leave both empty to use the built-in phone simulator
     whatsapp_token: str = ""
     whatsapp_phone_id: str = ""
-    whatsapp_allowed: str = ""      # comma-separated numbers; everyone else goes to the simulator
+    whatsapp_allowed: str = ""      # comma-separated numbers, or * for everyone; other numbers only show in Messages
     whatsapp_verify_token: str = "" # any words you choose; type the same ones in Meta's webhook page
     whatsapp_app_secret: str = ""   # proves that an incoming message really came from Meta
     whatsapp_template: str = ""     # approved template with one {{1}}, for people who have not written in 24 hours
 
-    # Online payment. With no keys, demo mode offers a practice payment where no money moves.
+    # Online payment. With no keys, a bill still shows the UPI QR below.
     razorpay_key_id: str = ""
     razorpay_key_secret: str = ""
     razorpay_webhook_secret: str = ""
@@ -55,6 +62,10 @@ class Settings(BaseSettings):
     @property
     def whatsapp_numbers(self) -> set[str]:
         return {n.strip()[-10:] for n in self.whatsapp_allowed.split(",") if n.strip()}
+
+    def reaches(self, phone: str) -> bool:
+        """Can this number get a real message? Sample farmers have made-up numbers, so it is never assumed."""
+        return bool(self.whatsapp_token and self.whatsapp_phone_id and (self.whatsapp_allowed.strip() == "*" or phone in self.whatsapp_numbers))
 
     @property
     def recording_hosts(self) -> list[str]:

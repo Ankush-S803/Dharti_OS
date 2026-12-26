@@ -13,7 +13,7 @@ from . import messages
 from ..security import now
 from .common import at, audit, setting, today
 from .events import announce
-from .money import Line, ToolReturn, billable_hours, job_lines, rupees
+from .money import Line, ToolReturn, billable_hours, job_line, rupees
 
 HOW = {"cash": "Cash", "upi": "UPI", "online": "Online payment"}
 
@@ -41,8 +41,7 @@ def make_bill(db: Session, job: JobLog, issued: date | None = None) -> Invoice:
         qty = billable_hours(job.meter_start, job.meter_end, sum(p.minutes for p in job.pauses if not p.billable))
     else:
         qty = job.area_acres
-    lines = job_lines(f"{s.name}, {b.field.name} ({f.village.name})", s.unit, s.rate, qty, f.group and f.group.name, f.group.discount_pct if f.group else Decimal(0))
-    return _create(db, f, lines, b.id, issued or today())
+    return _create(db, f, [job_line(f"{s.name}, {b.field.name} ({f.village.name})", s.unit, s.rate, qty)], b.id, issued or today())
 
 
 def make_tool_bill(db: Session, loan: ToolLoan, r: ToolReturn, issued: date | None = None) -> Invoice:

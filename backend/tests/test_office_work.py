@@ -178,23 +178,16 @@ def test_live_updates_reach_an_open_screen(client):
         server.should_exit = True
 
 
-def test_sample_accounts_and_the_sample_rush(client, monkeypatch):
+def test_a_lost_answer_at_sign_up_does_not_confuse_the_farmer(client, monkeypatch):
     from fastapi.testclient import TestClient
     from app.config import settings
-    c = TestClient(client().app)
-    assert ok(c.post("/api/auth/demo", json={"role": "staff"}))["role"] == "staff"
-    made = ok(c.post("/api/rain/rush", json={}), 201)["tickets"]
-    assert len(made) == 20 == len(set(made))
-    assert c.post("/api/rain/rush", json={}).status_code == 409
-    monkeypatch.setattr(settings, "demo_mode", False)                # a real business switches these off
-    assert c.post("/api/auth/demo", json={"role": "owner"}).status_code == 404
-
-
-def test_a_lost_answer_at_sign_up_does_not_confuse_the_farmer(client):
-    from fastapi.testclient import TestClient
+    from test_api import sent_code
     phone, village = f"64{uuid.uuid4().int % 10**8:08d}", first(Village).id
     app, body = client().app, {"name": "Weak Signal", "phone": phone, "village_id": village, "password": "a-good-password"}
-    code = ok(TestClient(app).post("/api/auth/signup", json=body))["demo_code"]
+    for k, v in {"whatsapp_token": "t", "whatsapp_phone_id": "1", "whatsapp_allowed": "*"}.items():
+        monkeypatch.setattr(settings, k, v)
+    ok(TestClient(app).post("/api/auth/signup", json=body))
+    code = sent_code(phone)
     ok(TestClient(app).post("/api/auth/verify", json={"phone": phone, "code": code}))
     again = TestClient(app).post("/api/auth/verify", json={"phone": phone, "code": code})
     assert again.status_code == 409 and "Sign in" in again.json()["detail"]

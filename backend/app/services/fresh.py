@@ -1,4 +1,4 @@
-"""Keeps the sample data in today. A demo made on Saturday still has jobs for today when it is shown on Sunday.
+"""Keeps the sample data in today. A database filled on Saturday still has jobs for today when it is shown on Sunday.
 
 Only a database filled by `python -m app.seed` has the "sample_day" mark, so a real business is never touched.
 """
@@ -17,6 +17,11 @@ MARK = "sample_day"
 
 def mark(db: Session) -> None:
     db.add(Setting(key=MARK, value=today().toordinal(), label="Sample data was made for this day", unit="hidden"))
+
+
+def is_sample(db: Session) -> bool:
+    """Is this the made-up business? Only then are there one-tap demo logins."""
+    return db.scalar(select(Setting.key).where(Setting.key == MARK)) is not None
 
 
 def roll(db: Session) -> int:

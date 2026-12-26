@@ -9,11 +9,10 @@ from pydantic import StringConstraints
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
-from ..config import settings
 from ..db import SessionLocal, get_db
 from ..models import Booking, Farmer, Field, Invoice, Request as FarmerRequest, Resource, Service, User, Village
 from ..security import allow, current_user
-from ..services import online, planner, rain
+from ..services import fresh, online, planner, rain
 from ..services.common import get_or_404, today
 from ..services.events import announce, subscribe, unsubscribe
 from .money import bill_page
@@ -31,29 +30,29 @@ def short(name: str) -> str:
 
 def ticket(b: Booking, place: int | None) -> dict:
     return {"ticket_no": b.ticket_no, "name": short(b.farmer.name), "village": b.farmer.village.name, "village_hi": b.farmer.village.name_hi, "service": b.service.name, "service_hi": b.service.name_hi,
-            "status": b.status, "place": place, "planned_start": b.planned_start, "wanted_on": b.wanted_on, "moved_reason": b.override_reason}
+            "status": b.status, "place": place, "planned_start": b.planned_start, "wanted_on": b.wanted_on, "slot": b.slot, "moved_reason": b.override_reason}
 
 
 @router.get("/public/queue")
-def public_queue(db: Session = Depends(get_db)):
+def public_queue(db: Session = Depends(get_db, scope="function")):
     waiting = planner.waiting(db)
     set_jobs = db.scalars(select(Booking).options(*planner.LOAD).where(Booking.status.in_(["scheduled", "in_progress"])).order_by(Booking.planned_start).limit(100)).all()
     return {"waiting": [ticket(b, i) for i, b in enumerate(waiting, 1)], "scheduled": [ticket(b, None) for b in set_jobs]}
 
 
 @router.get("/public/start")
-def start(db: Session = Depends(get_db)):
+def start(db: Session = Depends(get_db, scope="function")):
     """Numbers and lists for the landing and sign-up pages."""
     r = rain.report()
-    kinds = dict(db.execute(select(Resource.kind, func.count()).group_by(Resource.kind)).all())
-    return {"demo": settings.demo_mode, "farmers": db.scalar(select(func.count()).select_from(Farmer)), "machines": sum(n for k, n in kinds.items() if k != "operator"), "kinds": kinds,
+    kinds = dict(db.execute(select(Resource.kind, func.count()).where(Resource.status != "retired").group_by(Resource.kind)).all())
+    return {"demo": fresh.is_sample(db), "farmers": db.scalar(select(func.count()).select_from(Farmer)), "machines": sum(n for k, n in kinds.items() if k != "operator"), "kinds": kinds,
             "villages": [{"id": v.id, "name": v.name, "name_hi": v.name_hi, "lat": v.lat, "lng": v.lng} for v in db.scalars(select(Village).order_by(Village.name))],
-            "services": [{"code": s.code, "name": s.name, "name_hi": s.name_hi, "unit": s.unit, "rate": s.rate} for s in db.scalars(select(Service).order_by(Service.rate))],
+            "services": [{"code": s.code, "name": s.name, "name_hi": s.name_hi, "unit": s.unit, "rate": s.rate, "machine": s.needs[0]} for s in db.scalars(select(Service).where(Service.active).order_by(Service.rate))],
             "rain": {k: r["rain"][k] for k in ("years", "usual_day", "early_day", "late_day")}, "crossed_2026": r["rain"]["crossed"]["2026"]}
 
 
 @router.get("/public/bill/{token}")
-def public_bill(token: Annotated[str, StringConstraints(min_length=20, max_length=48)], db: Session = Depends(get_db)):
+def public_bill(token: Annotated[str, StringConstraints(min_length=20, max_length=48)], db: Session = Depends(get_db, scope="function")):
     i = db.scalar(select(Invoice).where(Invoice.token == token))
     if i is None:
         raise HTTPException(404, "Bill not found. Check the link.")
@@ -63,21 +62,21 @@ def public_bill(token: Annotated[str, StringConstraints(min_length=20, max_lengt
 
 
 @router.get("/my")
-def my_page(db: Session = Depends(get_db), user: User = Depends(farmer_only)):
+def my_page(db: Session = Depends(get_db, scope="function"), user: User = Depends(farmer_only)):
     page = farmer_page(db, user.farmer_id)
     places = {b.id: i for i, b in enumerate(planner.waiting(db), 1)}
     for b in page["bookings"]:
         b["place"] = places.get(b["id"])
-    return {**page, "services": [{"code": s.code, "name": s.name, "name_hi": s.name_hi, "unit": s.unit, "rate": s.rate} for s in db.scalars(select(Service).order_by(Service.name))], "crops": CROPS}
+    return {**page, "services": [{"code": s.code, "name": s.name, "name_hi": s.name_hi, "unit": s.unit, "rate": s.rate, "machine": s.needs[0]} for s in db.scalars(select(Service).where(Service.active).order_by(Service.name))], "crops": CROPS}
 
 
 @router.post("/my/fields", status_code=201)
-def my_field(body: FieldIn, db: Session = Depends(get_db), user: User = Depends(farmer_only)):
+def my_field(body: FieldIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(farmer_only)):
     return field_out(save_field(db, get_or_404(db, Farmer, user.farmer_id, "Farmer"), body))
 
 
 @router.post("/my/bookings", status_code=201)
-def my_booking(body: BookingIn, db: Session = Depends(get_db), user: User = Depends(farmer_only)):
+def my_booking(body: BookingIn, db: Session = Depends(get_db, scope="function"), user: User = Depends(farmer_only)):
     if body.farmer_id != user.farmer_id:
         raise HTTPException(403, "You can book only for your own fields.")
     r = FarmerRequest(channel="portal", phone=user.phone, farmer_id=user.farmer_id)
